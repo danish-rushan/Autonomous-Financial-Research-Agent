@@ -1,0 +1,32 @@
+# Environment variables (contains API keys!)
+.env
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+venv/
+env/
+ENV/
+
+# Chroma vector database (local, large files)
+chroma_db/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+
+# Test outputs
+.pytest_cache/
+.coverage
+
+# Logs
+*.log
