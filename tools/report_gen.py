@@ -1,40 +1,202 @@
 """
 report_gen.py
-Tool to format research findings into structured investment research reports.
+Generates structured financial research reports.
 """
 
-from typing import Dict, Any, List
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Any, Dict, List
 
 
-def generate_report(template: str, sections: Dict[str, Any], sources: List[str]) -> Dict[str, Any]:
-    """
-    Format researched data into a structured investment research report.
-    
-    Args:
-        template: Report template type ('company_profile', 'earnings_analysis', 'risk_assessment', 'full_report')
-        sections: Dictionary with report sections content
-        sources: List of sources used in research
-    
-    Returns:
-        Dictionary with formatted report
-    """
+def _value(data, key, default="N/A"):
+    value = data.get(key)
+    return default if value is None or value == "" else value
+
+
+def _format_number(value, decimals=2):
     try:
-        # Generate timestamp
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        
-        # Build report based on template
-        if template == "company_profile":
-            report = _generate_company_profile(sections, sources, timestamp)
-        elif template == "earnings_analysis":
-            report = _generate_earnings_analysis(sections, sources, timestamp)
-        elif template == "risk_assessment":
-            report = _generate_risk_assessment(sections, sources, timestamp)
-        elif template == "full_report":
-            report = _generate_full_report(sections, sources, timestamp)
-        else:
-            report = _generate_generic_report(sections, sources, timestamp)
-        
+        return f"{float(value):,.{decimals}f}"
+    except (TypeError, ValueError):
+        return "N/A"
+
+
+def _format_sources(sources):
+    if not sources:
+        return "- No sources supplied."
+
+    formatted = []
+
+    for source in sources:
+        if isinstance(source, str):
+            formatted.append(f"- {source}")
+        elif isinstance(source, dict):
+            name = source.get("source_name") or source.get("name") or "Unknown source"
+            url = source.get("url")
+            period = source.get("reporting_period")
+            retrieved = source.get("retrieved_at")
+
+            line = f"- {name}"
+            if period:
+                line += f" | Reporting period: {period}"
+            if retrieved:
+                line += f" | Retrieved: {retrieved}"
+            if url:
+                line += f" | {url}"
+
+            formatted.append(line)
+
+    return "\n".join(formatted) if formatted else "- No usable sources supplied."
+
+
+def _company_profile(sections):
+    company = sections.get("company") or {}
+    financials = sections.get("financials") or {}
+
+    description = _value(company, "description", "No description available.")
+    description = str(description)
+
+    return f"""## Company Overview
+
+- **Company:** {_value(company, "name")}
+- **Ticker:** {_value(company, "ticker")}
+- **Sector:** {_value(company, "sector")}
+- **Industry:** {_value(company, "industry")}
+- **Country:** {_value(company, "country")}
+- **Market Capitalization:** {_format_number(company.get("market_cap"), 0)}
+- **Employees:** {_value(company, "employees")}
+
+## Business Description
+
+{description}
+
+## Key Financial Metrics
+
+- **P/E Ratio:** {_format_number(financials.get("pe_ratio"))}
+- **Profit Margin:** {_format_number(financials.get("profit_margins"))}
+- **Return on Equity:** {_format_number(financials.get("return_on_equity"))}
+
+"""
+
+
+def _earnings_analysis(sections):
+    return f"""## Earnings Analysis
+
+{_value(sections, "findings", "No earnings analysis supplied.")}
+
+"""
+
+
+def _risk_assessment(sections):
+    risks = sections.get("risks") or []
+
+    if not risks:
+        return "## Risk Assessment\n\nNo risk information supplied.\n\n"
+
+    lines = ["## Risk Assessment"]
+
+    for risk in risks:
+        if not isinstance(risk, dict):
+            lines.append(f"\n- {risk}")
+            continue
+
+        lines.append(
+            f"\n### {_value(risk, 'category', 'General Risk')}\n"
+            f"{_value(risk, 'description', 'No details supplied.')}\n\n"
+            f"**Severity:** {_value(risk, 'severity')}"
+        )
+
+    return "\n".join(lines) + "\n\n"
+
+
+def _full_report(sections):
+    import json
+
+    if not sections:
+        return "No research sections were supplied."
+
+    report = []
+
+    for heading, content in sections.items():
+
+        # Sources are formatted separately by the report generator.
+        if str(heading).strip().lower() == "sources":
+            continue
+
+        if content is None or content == "":
+            content = "Information not available."
+
+        if isinstance(content, (dict, list)):
+            content = json.dumps(
+                content,
+                indent=2,
+                ensure_ascii=False,
+                default=str
+            )
+
+        report.append(
+            f"## {str(heading).replace('_', ' ').title()}\n\n"
+            f"{content}\n"
+        )
+
+    return "\n".join(report)
+
+
+def generate_report(
+    template: str,
+    sections: Dict[str, Any],
+    sources: List[Any]
+) -> Dict[str, Any]:
+
+    if not isinstance(sections, dict):
+        return {
+            "status": "failed",
+            "error": "sections must be a dictionary."
+        }
+
+    if not isinstance(sources, list):
+        return {
+            "status": "failed",
+            "error": "sources must be a list."
+        }
+
+    timestamp = datetime.now(timezone.utc).isoformat()
+
+    templates = {
+        "company_profile": _company_profile,
+        "earnings_analysis": _earnings_analysis,
+        "risk_assessment": _risk_assessment,
+        "full_report": _full_report,
+    }
+
+    if template not in templates:
+        return {
+            "status": "failed",
+            "error": f"Unsupported report template: {template}"
+        }
+
+    try:
+        content = templates[template](sections)
+
+        report = f"""# Autonomous Financial Research Report
+
+**Report Type:** {template.replace("_", " ").title()}
+
+**Generated At (UTC):** {timestamp}
+
+---
+
+{content}
+
+## Sources and Data Provenance
+
+{_format_sources(sources)}
+
+---
+
+*Generated by ARA (Autonomous Financial Research Agent).*
+
+*This report is for research and informational purposes only. It is not personalized financial advice. Missing or unverified information should not be treated as established fact.*
+"""
+
         return {
             "template": template,
             "report": report,
@@ -42,151 +204,26 @@ def generate_report(template: str, sections: Dict[str, Any], sources: List[str])
             "num_sources": len(sources),
             "status": "success"
         }
-        
-    except Exception as e:
+
+    except Exception as error:
         return {
             "template": template,
-            "error": str(e),
+            "error": str(error),
             "status": "failed"
         }
 
 
-def _generate_company_profile(sections: Dict[str, Any], sources: List[str], timestamp: str) -> str:
-    """Generate a company profile report."""
-    company = sections.get("company", {})
-    financials = sections.get("financials", {})
-    
-    report = f"""# Company Profile Report
-**Generated:** {timestamp}
-
-## Executive Summary
-{company.get('name', 'Unknown Company')} ({company.get('ticker', 'N/A')}) operates in the {company.get('sector', 'N/A')} sector, specifically in {company.get('industry', 'N/A')}.
-
-## Company Overview
-- **Name:** {company.get('name', 'N/A')}
-- **Ticker:** {company.get('ticker', 'N/A')}
-- **Sector:** {company.get('sector', 'N/A')}
-- **Industry:** {company.get('industry', 'N/A')}
-- **Country:** {company.get('country', 'N/A')}
-- **Market Cap:** ${company.get('market_cap', 0):,.0f}
-- **Employees:** {company.get('employees', 'N/A'):,}
-
-## Business Description
-{company.get('description', 'No description available.')[:500]}...
-
-## Key Financial Metrics
-- **P/E Ratio:** {financials.get('pe_ratio', 'N/A')}
-- **Profit Margin:** {financials.get('profit_margins', 'N/A')}
-- **ROE:** {financials.get('return_on_equity', 'N/A')}
-
-## Sources
-{chr(10).join(f'- {s}' for s in sources)}
-
----
-*Report generated by ARA-1 (Autonomous Research Agent)*
-"""
-    return report
-
-
-def _generate_earnings_analysis(sections: Dict[str, Any], sources: List[str], timestamp: str) -> str:
-    """Generate an earnings analysis report."""
-    return f"""# Earnings Analysis Report
-**Generated:** {timestamp}
-
-## Key Findings
-{sections.get('findings', 'Analysis pending...')}
-
-## Sources
-{chr(10).join(f'- {s}' for s in sources)}
-
----
-*Report generated by ARA-1*
-"""
-
-
-def _generate_risk_assessment(sections: Dict[str, Any], sources: List[str], timestamp: str) -> str:
-    """Generate a risk assessment report."""
-    risks = sections.get('risks', [])
-    
-    report = f"""# Risk Assessment Report
-**Generated:** {timestamp}
-
-## Risk Factors
-"""
-    for risk in risks:
-        report += f"\n### {risk.get('category', 'General')}\n"
-        report += f"{risk.get('description', 'No details')}\n"
-        report += f"**Severity:** {risk.get('severity', 'Unknown')}\n"
-    
-    report += f"\n## Sources\n{chr(10).join(f'- {s}' for s in sources)}\n"
-    report += "\n---\n*Report generated by ARA-1*\n"
-    
-    return report
-
-
-def _generate_full_report(sections: Dict[str, Any], sources: List[str], timestamp: str) -> str:
-    """Generate a comprehensive full report."""
-    return f"""# Investment Research Report
-**Generated:** {timestamp}
-
-## Executive Summary
-{sections.get('executive_summary', 'Pending...')}
-
-## Company Overview
-{sections.get('company_overview', '')}
-
-## Financial Analysis
-{sections.get('financial_analysis', '')}
-
-## Risk Assessment
-{sections.get('risk_assessment', '')}
-
-## Competitive Position
-{sections.get('competitive_position', '')}
-
-## Outlook
-{sections.get('outlook', '')}
-
-## Sources
-{chr(10).join(f'- {s}' for s in sources)}
-
----
-*Report generated by ARA-1 (Autonomous Research Agent)*
-"""
-
-
-def _generate_generic_report(sections: Dict[str, Any], sources: List[str], timestamp: str) -> str:
-    """Generate a generic report."""
-    return f"""# Research Report
-**Generated:** {timestamp}
-
-## Findings
-{str(sections)}
-
-## Sources
-{chr(10).join(f'- {s}' for s in sources)}
-
----
-*Report generated by ARA-1*
-"""
-
-
-# Test when run directly
 if __name__ == "__main__":
-    print("📄 Testing report_gen tool...")
-    print("=" * 50)
-    
-    # Test company profile report
     test_sections = {
         "company": {
             "name": "Microsoft Corporation",
             "ticker": "MSFT",
             "sector": "Technology",
-            "industry": "Software - Infrastructure",
+            "industry": "Software",
             "market_cap": 2835433652224,
             "employees": 228000,
             "country": "United States",
-            "description": "Microsoft Corporation develops and supports software..."
+            "description": "Microsoft develops software and cloud services."
         },
         "financials": {
             "pe_ratio": 22.73,
@@ -194,19 +231,21 @@ if __name__ == "__main__":
             "return_on_equity": 0.3401
         }
     }
-    
+
+    test_sources = [
+        {
+            "source_name": "Yahoo Finance",
+            "url": "https://finance.yahoo.com/",
+            "reporting_period": "Latest available"
+        },
+        "Microsoft Investor Relations"
+    ]
+
     result = generate_report(
-        template="company_profile",
+        template="full_report",
         sections=test_sections,
-        sources=["yfinance", "SEC EDGAR", "Microsoft Investor Relations"]
+        sources=test_sources
     )
-    
-    if result["status"] == "success":
-        print(f"✅ Report generated successfully!")
-        print(f"   Template: {result['template']}")
-        print(f"   Sources used: {result['num_sources']}")
-        print(f"   Generated at: {result['generated_at']}")
-        print(f"\n📄 Report preview (first 500 chars):")
-        print(result['report'][:500])
-    else:
-        print(f"❌ Error: {result['error']}")
+
+    print(result["status"])
+    print(result.get("report", result.get("error")))

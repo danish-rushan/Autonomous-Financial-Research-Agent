@@ -1,163 +1,136 @@
+
 """
 news_sentiment.py
-Tool to fetch news articles and analyze sentiment using VADER (free).
+Fetches recent company news with date filtering and VADER sentiment.
 """
 
 import os
+from datetime import datetime, timedelta, timezone
+
 from dotenv import load_dotenv
 from newsapi import NewsApiClient
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
-from typing import Dict, Any, List
 
 load_dotenv()
 
-# Initialize sentiment analyzer (free, runs locally)
 analyzer = SentimentIntensityAnalyzer()
 
 
-def analyze_sentiment(text: str) -> Dict[str, Any]:
-    """
-    Analyze sentiment of a text using VADER.
-    
-    Returns:
-        Dictionary with sentiment scores
-    """
-    scores = analyzer.polarity_scores(text)
-    
-    # Determine overall sentiment label
-    compound = scores["compound"]
-    if compound >= 0.05:
-        label = "positive"
-    elif compound <= -0.05:
-        label = "negative"
-    else:
-        label = "neutral"
-    
-    return {
-        "label": label,
-        "compound_score": compound,
-        "positive": scores["pos"],
-        "neutral": scores["neu"],
-        "negative": scores["neg"]
-    }
+def get_news_sentiment(
+    query: str,
+    num_articles: int = 5,
+    lookback_days: int = 7
+):
+    if not query or not query.strip():
+        return {"status": "failed", "error": "Search query is required."}
 
+    if not 1 <= num_articles <= 100:
+        return {"status": "failed", "error": "num_articles must be between 1 and 100."}
 
-def get_news_sentiment(query: str, num_articles: int = 5, lookback_days: int = 7) -> Dict[str, Any]:
-    """
-    Fetch news articles and analyze their sentiment.
-    
-    Args:
-        query: Company name or topic to search
-        num_articles: Number of articles to fetch
-        lookback_days: How many days back to search (NewsAPI free tier limit: 30 days)
-    
-    Returns:
-        Dictionary with articles and overall sentiment analysis
-    """
+    if not 1 <= lookback_days <= 30:
+        return {"status": "failed", "error": "lookback_days must be between 1 and 30 (NewsAPI limit)."}
+
     api_key = os.getenv("NEWS_API_KEY")
-    
+
     if not api_key:
-        return {
-            "query": query,
-            "error": "NEWS_API_KEY not found in .env file",
-            "status": "failed"
-        }
-    
+        return {"status": "failed", "error": "NEWS_API_KEY is missing from .env."}
+
+    now = datetime.now(timezone.utc)
+    from_date = (now - timedelta(days=lookback_days)).date().isoformat()
+    to_date = now.date().isoformat()
+
     try:
-        newsapi = NewsApiClient(api_key=api_key)
-        
-        # Search for news
-        articles_data = newsapi.get_everything(
-            q=query,
+        client = NewsApiClient(api_key=api_key)
+
+        response = client.get_everything(
+            q=query.strip(),
+            from_param=from_date,
+            to=to_date,
             language="en",
-            sort_by="relevancy",
+            sort_by="publishedAt",
             page_size=num_articles
         )
-        
-        articles = articles_data.get("articles", [])
-        
-        if not articles:
+
+        if response.get("status") != "ok":
             return {
-                "query": query,
-                "articles": [],
-                "overall_sentiment": {"label": "neutral", "compound_score": 0.0},
-                "status": "success"
+                "status": "failed",
+                "error": response.get("message", "NewsAPI request failed."),
+                "retrieved_at": now.isoformat()
             }
-        
-        # Analyze sentiment for each article
-        analyzed_articles = []
-        compound_scores = []
-        
-        for article in articles:
-            title = article.get("title", "")
-            description = article.get("description", "") or ""
-            content = article.get("content", "") or ""
-            
-            # Combine title and description for analysis
-            text_to_analyze = f"{title}. {description}"
-            sentiment = analyze_sentiment(text_to_analyze)
-            compound_scores.append(sentiment["compound_score"])
-            
-            analyzed_articles.append({
+
+        articles = []
+
+        for article in response.get("articles", []):
+            title = article.get("title")
+            description = article.get("description") or ""
+            content = article.get("content") or ""
+
+            if not title:
+                continue
+
+            text = f"{title}. {description}. {content}"
+            scores = analyzer.polarity_scores(text)
+
+            compound = scores["compound"]
+
+            if compound >= 0.05:
+                sentiment = "positive"
+            elif compound <= -0.05:
+                sentiment = "negative"
+            else:
+                sentiment = "neutral"
+
+            articles.append({
                 "title": title,
-                "source": article.get("source", {}).get("name", "Unknown"),
-                "url": article.get("url", ""),
-                "published_at": article.get("publishedAt", ""),
-                "sentiment": sentiment
+                "description": description,
+                "source": (article.get("source") or {}).get("name"),
+                "url": article.get("url"),
+                "published_at": article.get("publishedAt"),
+                "sentiment": sentiment,
+                "sentiment_score": compound
             })
-        
-        # Calculate overall sentiment
-        avg_compound = sum(compound_scores) / len(compound_scores) if compound_scores else 0.0
-        
-        if avg_compound >= 0.05:
-            overall_label = "positive"
-        elif avg_compound <= -0.05:
-            overall_label = "negative"
+
+        if articles:
+            average_score = sum(
+                article["sentiment_score"] for article in articles
+            ) / len(articles)
+
+            if average_score >= 0.05:
+                overall = "positive"
+            elif average_score <= -0.05:
+                overall = "negative"
+            else:
+                overall = "neutral"
         else:
-            overall_label = "neutral"
-        
+            average_score = None
+            overall = "unavailable"
+
         return {
             "query": query,
-            "num_articles": len(analyzed_articles),
-            "articles": analyzed_articles,
-            "overall_sentiment": {
-                "label": overall_label,
-                "compound_score": round(avg_compound, 3),
-                "article_sentiments": {
-                    "positive": sum(1 for a in analyzed_articles if a["sentiment"]["label"] == "positive"),
-                    "neutral": sum(1 for a in analyzed_articles if a["sentiment"]["label"] == "neutral"),
-                    "negative": sum(1 for a in analyzed_articles if a["sentiment"]["label"] == "negative")
-                }
+            "lookback_days": lookback_days,
+            "date_range": {
+                "from": from_date,
+                "to": to_date
             },
-            "source": "newsapi + vader",
-            "status": "success"
+            "article_count": len(articles),
+            "articles": articles,
+            "overall_sentiment": overall,
+            "average_sentiment_score": average_score,
+            "sentiment_method": "VADER",
+            "retrieved_at": now.isoformat(),
+            "source": "NewsAPI",
+            "status": "success" if articles else "partial"
         }
-        
+
     except Exception as e:
         return {
             "query": query,
-            "error": str(e),
-            "status": "failed"
+            "status": "failed",
+            "retrieved_at": now.isoformat(),
+            "error": str(e)
         }
 
 
-# Test when run directly
 if __name__ == "__main__":
-    print("📰 Testing news_sentiment tool...")
-    print("=" * 50)
-    
-    result = get_news_sentiment("Microsoft", num_articles=3)
-    
-    if result["status"] == "success":
-        print(f"✅ Found {result['num_articles']} articles about '{result['query']}'")
-        print(f"\n📊 Overall Sentiment: {result['overall_sentiment']['label'].upper()}")
-        print(f"   Compound Score: {result['overall_sentiment']['compound_score']}")
-        print(f"   Breakdown: {result['overall_sentiment']['article_sentiments']}")
-        
-        print(f"\n📝 Top 3 Articles:")
-        for i, article in enumerate(result["articles"][:3], 1):
-            print(f"\n{i}. {article['title']}")
-            print(f"   Source: {article['source']}")
-            print(f"   Sentiment: {article['sentiment']['label']} (score: {article['sentiment']['compound_score']})")
-    else:
-        print(f"❌ Error: {result['error']}")
+    result = get_news_sentiment("Microsoft", 5, 7)
+    print(result)

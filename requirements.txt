@@ -1,41 +1,29 @@
-# ============================================
-# FREE Python Libraries for ARA-1 Agent
-# ============================================
+# ARA - Autonomous Financial Research Agent
+python-dotenv>=1.0.0
+pydantic>=2.0.0
+httpx>=0.27.0
+tenacity>=8.2.0
+rich>=13.0.0
+pytest>=8.0.0
 
-# Core utilities
-python-dotenv>=1.0.0          # Load API keys from .env file
-pydantic>=2.0.0               # Data validation
-httpx>=0.27.0                 # HTTP requests
-tenacity>=8.2.0               # Retry logic (when APIs fail)
-rich>=13.0.0                  # Pretty terminal output
-pytest>=8.0.0                 # Testing framework
+# Groq + LangChain
+groq>=0.5.0
+langchain>=1.0.0
+langchain-core>=1.0.0
+langchain-groq>=1.2.0
+langchain-text-splitters>=1.0.0
+langgraph>=1.0.0
 
-# LLM & Agent Framework (all free/open source)
-langchain>=0.2.0              # Agent framework
-langchain-community>=0.2.0    # Community tools
-langgraph>=0.1.0              # Graph-based agent workflows
+# Local RAG
+chromadb>=1.0.0
+sentence-transformers>=3.0.0
+beautifulsoup4>=4.12.0
 
-# FREE LLM via Groq API
-groq>=0.5.0                   # Access Llama 3, Mixtral for FREE
+# Financial data and research tools
+yfinance>=0.2.36
+ddgs>=9.0.0
+newsapi-python>=0.2.7
+vaderSentiment>=3.3.2
 
-# Vector Database (free, runs locally)
-chromadb>=0.4.0               # Local vector DB (no cloud needed!)
-
-# FREE Embeddings (runs locally on your M1 Mac)
-sentence-transformers>=2.7.0  # Convert text to vectors locally
-
-# Financial Data (free)
-yfinance>=0.2.36              # Yahoo Finance data
-
-# Web Search (free, no API key)
-duckduckgo-search>=6.0.0      # DuckDuckGo search
-beautifulsoup4>=4.12.0        # Web scraping
-
-# News API (free tier: 100 requests/day)
-newsapi-python>=0.2.7         # News articles
-
-# Sentiment Analysis (free)
-vaderSentiment>=3.3.2         # Financial text sentiment
-
-# Text processing
-tiktoken>=0.7.0               # Token counting
+# Web application
+streamlit>=1.40.0

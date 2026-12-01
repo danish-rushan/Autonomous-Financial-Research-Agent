@@ -1,174 +1,179 @@
+
 """
 fact_checker.py
-Tool to verify claims against multiple sources.
+Checks whether a claim agrees with supplied source values.
+Does not treat agreement between sources alone as proof.
 """
 
-from typing import Dict, Any, List
+import math
+import re
+from typing import Any, Dict, List
+
+
+def _number(value):
+    if isinstance(value, bool) or value is None:
+        return None
+
+    if isinstance(value, (int, float)):
+        return float(value) if math.isfinite(value) else None
+
+    if isinstance(value, str):
+        cleaned = value.strip().replace(",", "").replace("$", "")
+        cleaned = cleaned.replace("€", "").replace("£", "").replace("%", "")
+        match = re.fullmatch(r"[-+]?\d*\.?\d+", cleaned)
+        if match:
+            result = float(cleaned)
+            return result if math.isfinite(result) else None
+
+    return None
+def _claim_number(claim):
+    matches = re.findall(
+        r"(?<![A-Za-z])[-+]?(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)\s*%?",
+        claim
+    )
+
+    # Avoid guessing when a claim contains multiple numbers.
+    if len(matches) != 1:
+        return None
+
+    raw_value = matches[0].strip()
+    is_percentage = raw_value.endswith("%")
+
+    number = _number(raw_value)
+
+    if number is None:
+        return None
+
+    # Convert percentages to decimal fractions.
+    if is_percentage:
+        number /= 100
+
+    return number
 
 
 def fact_check(claim: str, sources: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """
-    Cross-reference a claim against multiple sources.
-    
-    Args:
-        claim: The factual claim to verify (e.g., "Microsoft revenue was $245B in 2024")
-        sources: List of source dictionaries with 'value' and 'source_name' keys
-    
-    Returns:
-        Dictionary with verification status and confidence score
-    """
-    try:
-        if not sources:
-            return {
-                "claim": claim,
-                "verified": False,
-                "confidence": 0.0,
-                "error": "No sources provided for verification",
-                "status": "failed"
-            }
-        
-        # Extract values from sources
-        values = []
-        for s in sources:
-            val = s.get("value")
-            if val is not None:
-                values.append({
-                    "value": val,
-                    "source": s.get("source_name", "Unknown"),
-                    "tier": s.get("reliability_tier", 3)  # Default tier 3
-                })
-        
-        if len(values) < 2:
-            return {
-                "claim": claim,
-                "verified": False,
-                "confidence": 0.3,
-                "note": "Insufficient sources for cross-verification",
-                "sources_checked": len(values),
-                "status": "partial"
-            }
-        
-        # Check if values match (within 5% tolerance for numbers)
-        if all(isinstance(v["value"], (int, float)) for v in values):
-            # Numerical comparison
-            base_value = values[0]["value"]
-            matches = []
-            discrepancies = []
-            
-            for v in values[1:]:
-                if base_value == 0:
-                    diff_pct = 100 if v["value"] != 0 else 0
-                else:
-                    diff_pct = abs(v["value"] - base_value) / abs(base_value) * 100
-                
-                if diff_pct <= 5:  # 5% tolerance
-                    matches.append(v)
-                else:
-                    discrepancies.append({
-                        "source": v["source"],
-                        "value": v["value"],
-                        "difference_percent": round(diff_pct, 2)
-                    })
-            
-            if not discrepancies:
-                # All sources agree
-                confidence = min(0.95, 0.7 + (0.05 * len(matches)))
-                return {
-                    "claim": claim,
-                    "verified": True,
-                    "confidence": round(confidence, 2),
-                    "consensus_value": base_value,
-                    "sources_agreeing": len(values),
-                    "sources": [v["source"] for v in values],
-                    "status": "success"
-                }
-            else:
-                # Some sources disagree
-                return {
-                    "claim": claim,
-                    "verified": False,
-                    "confidence": 0.5,
-                    "consensus_value": base_value,
-                    "sources_agreeing": len(matches) + 1,
-                    "sources_disagreeing": len(discrepancies),
-                    "discrepancies": discrepancies,
-                    "note": "Sources disagree by more than 5%",
-                    "status": "conflict"
-                }
-        else:
-            # Text/string comparison
-            unique_values = set(str(v["value"]).strip().lower() for v in values)
-            if len(unique_values) == 1:
-                return {
-                    "claim": claim,
-                    "verified": True,
-                    "confidence": 0.9,
-                    "consensus_value": values[0]["value"],
-                    "sources_agreeing": len(values),
-                    "status": "success"
-                }
-            else:
-                return {
-                    "claim": claim,
-                    "verified": False,
-                    "confidence": 0.4,
-                    "conflicting_values": list(unique_values),
-                    "sources": [v["source"] for v in values],
-                    "status": "conflict"
-                }
-                
-    except Exception as e:
+    if not claim or not isinstance(claim, str):
+        return {"status": "failed", "error": "A valid claim is required."}
+
+    if not isinstance(sources, list) or not sources:
         return {
             "claim": claim,
+            "verification_status": "unverified",
             "verified": False,
-            "confidence": 0.0,
-            "error": str(e),
-            "status": "failed"
+            "reason": "No source evidence supplied.",
+            "evidence_count": 0
         }
 
+    claim_number = _claim_number(claim)
+    evidence = []
+    valid_values = []
 
-# Test when run directly
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+
+        value = source.get("value")
+
+        if value is None:
+            continue
+
+        source_name = source.get("source_name", "Unknown source")
+        numeric_value = _number(value)
+
+        evidence.append({
+            "source_name": source_name,
+            "value": value,
+            "url": source.get("url"),
+            "reporting_period": source.get("reporting_period"),
+            "currency": source.get("currency"),
+            "unit": source.get("unit")
+        })
+
+        if numeric_value is not None:
+            valid_values.append(numeric_value)
+
+    if not evidence:
+        return {
+            "claim": claim,
+            "verification_status": "unverified",
+            "verified": False,
+            "reason": "No usable source values supplied.",
+            "evidence_count": 0
+        }
+
+    if claim_number is None:
+        return {
+            "claim": claim,
+            "verification_status": "unverified",
+            "verified": False,
+            "reason": (
+                "Automatic numeric verification is not possible for this "
+                "textual claim. Requires semantic and source-level review."
+            ),
+            "evidence_count": len(evidence),
+            "evidence": evidence
+        }
+
+    if not valid_values:
+        return {
+            "claim": claim,
+            "verification_status": "unverified",
+            "verified": False,
+            "reason": "The claim is numeric but source values are not.",
+            "evidence_count": len(evidence),
+            "evidence": evidence
+        }
+
+    # Compare the claim against every supplied numeric source value.
+    # A 1% tolerance is used only as a preliminary numeric comparison.
+    matching = []
+    conflicting = []
+
+    for item, number in zip(
+        [e for e in evidence if _number(e["value"]) is not None],
+        valid_values
+    ):
+        difference = abs(number - claim_number)
+        tolerance = max(abs(claim_number) * 0.01, 0.01)
+
+        if difference <= tolerance:
+            matching.append(item)
+        else:
+            conflicting.append(item)
+
+    if matching and conflicting:
+        status = "partial"
+        reason = "Sources disagree with the claim or with each other."
+
+    elif matching:
+        status = "consistent"
+        reason = (
+            "Supplied numeric values match the claim within 1% tolerance. "
+            "Entity, period, currency and units still require validation."
+        )
+
+    else:
+        status = "conflict"
+        reason = "Supplied source values do not match the claim."
+
+    return {
+        "claim": claim,
+        "claim_numeric_value": claim_number,
+        "verification_status": status,
+        "verified": False,
+        "reason": reason,
+        "evidence_count": len(evidence),
+        "matching_sources": matching,
+        "conflicting_sources": conflicting,
+        "evidence": evidence
+    }
+
+
 if __name__ == "__main__":
-    print("🔍 Testing fact_checker tool...")
-    print("=" * 50)
-    
-    # Test 1: Sources agree
-    print("\n✅ Test 1: Sources agree")
-    result = fact_check(
-        claim="Microsoft revenue was $245B in 2024",
-        sources=[
-            {"value": 245000000000, "source_name": "SEC 10-K", "reliability_tier": 1},
-            {"value": 245100000000, "source_name": "Financial API", "reliability_tier": 2},
-            {"value": 245000000000, "source_name": "Earnings Call", "reliability_tier": 3}
-        ]
-    )
-    print(f"   Verified: {result['verified']}")
-    print(f"   Confidence: {result['confidence']}")
-    print(f"   Status: {result['status']}")
-    
-    # Test 2: Sources disagree
-    print("\n⚠️ Test 2: Sources disagree")
-    result = fact_check(
-        claim="Microsoft revenue was $245B in 2024",
-        sources=[
-            {"value": 245000000000, "source_name": "SEC 10-K", "reliability_tier": 1},
-            {"value": 180000000000, "source_name": "Unreliable Blog", "reliability_tier": 4}
-        ]
-    )
-    print(f"   Verified: {result['verified']}")
-    print(f"   Confidence: {result['confidence']}")
-    print(f"   Status: {result['status']}")
-    if result.get('discrepancies'):
-        print(f"   Discrepancies: {result['discrepancies']}")
-    
-    # Test 3: Insufficient sources
-    print("\n⚠️ Test 3: Only one source")
-    result = fact_check(
-        claim="Microsoft has 228,000 employees",
-        sources=[
-            {"value": 228000, "source_name": "yfinance", "reliability_tier": 2}
-        ]
-    )
-    print(f"   Verified: {result['verified']}")
-    print(f"   Confidence: {result['confidence']}")
-    print(f"   Status: {result['status']}")
+    test_sources = [
+        {"source_name": "Source A", "value": 100},
+        {"source_name": "Source B", "value": 100}
+    ]
+
+    print(fact_check("Revenue was 100", test_sources))
+    print(fact_check("Revenue was 200", test_sources))

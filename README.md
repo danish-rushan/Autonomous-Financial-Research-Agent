@@ -1,68 +1,79 @@
-# 🤖 Autonomous Financial Research Agent
+# ARA — Autonomous Financial Research Agent
 
-An AI-powered autonomous agent that performs financial research by gathering data from multiple sources (SEC filings, financial APIs, news, web search) and synthesizing findings into structured investment research reports.
+ARA is a Python-based financial research agent that accepts a company/ticker and research question, retrieves company and financial evidence, calculates financial metrics deterministically, searches the latest SEC 10-K narrative using local Chroma RAG, and generates a Markdown research report.
 
-## 🎯 What It Does
+## Implemented stack
 
-- **Receives a research query** (e.g., "Analyze Microsoft stock")
-- **Plans the research** using ReAct reasoning loop
-- **Gathers data** from 10+ tools including:
-  - Company profiles (yfinance)
-  - Financial statements & ratios
-  - Web search (DuckDuckGo)
-  - News sentiment analysis
-  - Fact checking across sources
-- **Synthesizes findings** into professional markdown reports
+- **LLM:** Groq API (`openai/gpt-oss-120b`)
+- **LLM orchestration:** LangChain `ChatGroq` synthesis chain
+- **Workflow orchestration:** LangGraph application workflow (`agent/graph.py`)
+- **RAG:** SEC 10-K filing text, sentence-transformer embeddings, Chroma persistent vector store
+- **Financial evidence:** SEC EDGAR XBRL Company Facts, with the existing Yahoo Finance fallback
+- **Research tools:** 10 registered tools, including company profile, statements, ratios, web search, news sentiment, fact checking, explicit-ticker peer comparison, SEC filing search, calculator and report generation
+- **Frontend:** Streamlit
 
-## 🛠️ Tech Stack
+## Setup (macOS)
 
-| Component | Technology |
-|-----------|-----------|
-| LLM | Groq API (Llama 3.1 - Free tier) |
-| Agent Framework | LangChain + LangGraph |
-| Vector Database | Chroma (local) |
-| Financial Data | yfinance |
-| Web Search | DuckDuckGo |
-| News | NewsAPI + VADER Sentiment |
-| Language | Python 3.9+ |
+1. Create and activate a Python 3.11 virtual environment:
 
-## 🚀 Getting Started
+   ```bash
+   python3.11 -m venv .venv
+   source .venv/bin/activate
+   ```
 
-### 1. Clone the repository
+2. Install dependencies:
+
+   ```bash
+   python -m pip install -r requirements.txt
+   ```
+
+3. Create the local environment file:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+4. Edit `.env` and set:
+   - `GROQ_API_KEY` — your Groq API key
+   - `SEC_USER_AGENT` — an identifying value with a contact email, e.g. `ARA/1.0 name@example.com`
+   - `NEWS_API_KEY` — optional; required only for NewsAPI-backed news sentiment
+   - `CHROMA_PERSIST_DIR=./chroma_db`
+
+   Never commit `.env` or share API keys.
+
+## Run the web application
+
+From the project root with `.venv` activated:
+
 ```bash
-git clone https://github.com/danish-rushan/Autonomous-Financial-Research-Agent.git
-cd Autonomous-Financial-Research-Agent
+streamlit run app.py
 ```
 
-### 2. Install dependencies
+Streamlit will print a local URL (normally `http://localhost:8501`). Open it in your browser, enter a company research request, and run ARA. The generated Markdown report can be downloaded from the page.
+
+## Run the command-line agent
+
 ```bash
-pip3 install -r requirements.txt
+python -m agent.core
 ```
 
-### 3. Set up API keys
+## Run tests
+
 ```bash
-cp .env.example .env
-# Edit .env with your API keys
+python -m pytest -q
 ```
 
-### 4. Run the agent
-```bash
-python3 agent/core.py
-```
+## Peer comparison
 
-## 📁 Project Structure
+Peer comparisons require explicit ticker symbols supplied by the user or supported by collected evidence. ARA does not guess competitors. These are current market-ratio snapshots and may not share identical observation timestamps.
 
-```
-Autonomous-Financial-Research-Agent/
-├── agent/              # Core agent logic (ReAct loop)
-├── tools/              # 10+ research tools
-├── memory/             # Vector DB & context management
-├── synthesis/          # Multi-source synthesis engine
-├── evaluation/         # Quality metrics & benchmarks
-├── tests/              # Unit tests
-└── docs/               # Documentation
-```
+## RAG behavior
 
-## 👤 Author
+When a ticker can be identified, ARA attempts to locate the latest 10-K filing in SEC submissions, extract its text, split it into overlapping chunks, embed and persist those chunks in Chroma, and retrieve the most relevant chunks for the research request. The vector collection keeps the latest indexed filing per ticker to avoid silently mixing old filing chunks with the current filing. SEC filing access requires a valid identifying `SEC_USER_AGENT`.
 
-**Danish Rushan** - [GitHub](https://github.com/danish-rushan)
+## Important limitations
+
+- SEC XBRL tags vary by issuer; unavailable or unmapped facts must be treated as missing rather than inferred.
+- The RAG index currently targets the latest 10-K primary document. It does not yet parse every exhibit or all historical filings.
+- NewsAPI is optional and depends on a valid API key and its account limits.
+- A successful report is research assistance, not investment advice. Verify critical figures against the original filings before relying on them.

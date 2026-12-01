@@ -30,3 +30,10 @@ chroma_db/
 
 # Logs
 *.log
+
+# Virtual environments
+.venv/
+
+# Streamlit
+.streamlit/secrets.toml
+*.backup
